@@ -1,0 +1,89 @@
+[run_selftest] python=/tmp/rfvenv/bin/python port=8014 data_dir=/workspace/data-cert
+[run_selftest] starting uvicorn (log: /workspace/data-cert-uvicorn.log)
+Render-farm self-test against http://127.0.0.1:8014
+
+==============================================================================
+0. /docs 与 OpenAPI 可用
+==============================================================================
+[PASS] GET /docs -> 200 (Swagger UI)  :: status=200
+[PASS] OpenAPI exposes all key routes  :: missing=[]
+[PASS] unknown job -> 404  :: status=404
+[PASS] invalid frame_count -> 422  :: status=422
+
+==============================================================================
+A. 并行渲染 4 帧 -> 全部验过 -> 发布成片轮次 1
+==============================================================================
+[PASS] POST /jobs -> 201  :: status=201 detail=None
+[PASS] job A status=published  :: published
+[PASS] job A published_round=1
+[PASS] all 4 active frames verified  :: ['verified', 'verified', 'verified', 'verified']
+[PASS] at least 2 render processes overlapped  :: max_overlap=4
+[PASS] render phase wall time < 3.0s (4x0.8s delay would be >=3.2s serial)  :: span=0.89s
+[PASS] current film download 200 + X-Film-Round=1  :: headers={'x-film-round': '1', 'x-film-sha256': 'b2ce3c3c4317ef122b995956425dbc2fdc5e841d56a25ba0728534a3d39aea5f', 'x-film-size': '277470'}
+[PASS] film is a valid zip with manifest  :: frames=4
+[PASS] manifest has 4 frames all at attempt round 1  :: [{"attempt_round": 1, "frame_archive": "frames/frame_001_r1.png", "frame_bytes": 68490, "frame_png_sha256": "75ef96360c01f78371cc3c98994c7ad0402e834e9b5e2c6ad4c2f063d3df76f1", "frame_sha256": "75ef96360c01f78371cc3c98994c7ad0402e834e9b5e2c6ad4c2f063d3df76f1", "number": 1, "report_archive": "reports/frame_001_r1.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_002_r1.png", "frame_bytes": 68436, "frame_png_sha256": "8528bf4733e05fed425305dfa14901b8f7bc4baa8fe2fba1e932e28f86b2360a", "frame_sha256": "8528bf4733e05fed425305dfa14901b8f7bc4baa8fe2fba1e932e28f86b2360a", "number": 2, "report_archive": "reports/frame_002_r1.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_003_r1.png", "frame_bytes": 68426, "frame_png_sha256": "40273c52f04e78425ffcc32f92d21d9307f915f2266c9b41089b255dd9883879", "frame_sha256": "40273c52f04e78425ffcc32f92d21d9307f915f2266c9b41089b255dd9883879", "number": 3, "report_archive": "reports/frame_003_r1.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_004_r1.png", "frame_bytes": 68435, "frame_png_sha256": "0addbd74394c85c5fe9519bae4e6fb8cec734e035a37d043d20e9e36f2563795", "frame_sha256": "0addbd74394c85c5fe9519bae4e6fb8cec734e035a37d043d20e9e36f2563795", "number": 4, "report_archive": "reports/frame_004_r1.verify.json", "verify_passed": true}]
+[PASS] packaged PNG frame 1 meta round=1  :: {'codec': 'render-farm-sample-png/v1', 'frame': 1, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}
+[PASS] packaged PNG frame 2 meta round=1  :: {'codec': 'render-farm-sample-png/v1', 'frame': 2, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}
+[PASS] packaged PNG frame 3 meta round=1  :: {'codec': 'render-farm-sample-png/v1', 'frame': 3, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}
+[PASS] packaged PNG frame 4 meta round=1  :: {'codec': 'render-farm-sample-png/v1', 'frame': 4, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}
+[PASS] attempt frame endpoint serves PNG  :: status=200 ctype=image/png
+[PASS] verify report endpoint returns passed=true with checks  :: status=200 checks=6
+[PASS] films list contains exactly round 1  :: {"job_id":"job-1ac430f731dc","published_round":1,"items":[{"round":1,"id":"film-4aa82d4bb7f3","sha256":"b2ce3c3c4317ef122b995956425dbc2fdc5e841d56a25ba0728534a3d39aea5f","size_bytes":277470,"frame_cou
+[PASS] rework unknown frame -> 404  :: status=404
+
+==============================================================================
+B. 返工与旧轮验片并发：旧轮验过也不可发布 + 唯一槽位
+==============================================================================
+[PASS] B POST /jobs -> 201  :: status=201
+[PASS] observed old-round verify process in slot  :: pid=1110 frame=1
+[PASS] B rework accepted -> 201  :: status=201 detail=None
+[PASS] B frame active_round bumped 1 -> 2  :: active_round=2 status=pending
+[PASS] B immediately after rework the OLD r1 verify is still running (same pid, round 1)  :: slot={"occupied": true, "attempt_id": "att-f55dcd546228", "job_id": "job-d496a025c7a9", "frame_number": 1, "round": 1, "pid": 1110, "started_at": "2026-12-06T03:22:52.400471+00:00", "finished_at": null, "last_result": {"frame": 4, "round": 1, "exit_code": 0}}
+[PASS] B stale r1 verify finished after the rework was accepted  :: rework@2026-12-06T03:22:52.416006+00:00 verify_finished@2026-12-06T03:22:53.450781+00:00
+[PASS] B while current set incomplete, published_round stays 0 (old set never published)  :: published_round=0 films=0
+[PASS] B eventually published film round 1 for this job  :: round=1 status=published
+[PASS] single verify slot: max concurrent sample_verify processes == 1  :: max_concurrent=1
+[PASS] verify processes were actually sampled from /proc  :: pids=[1110, 1113, 1114, 1115]
+[PASS] B published manifest carries reworked frame at attempt round 2  :: [{"attempt_round": 2, "frame_archive": "frames/frame_001_r2.png", "frame_bytes": 68521, "frame_png_sha256": "c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4", "frame_sha256": "c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4", "number": 1, "report_archive": "reports/frame_001_r2.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_002_r1.png", "frame_bytes": 68436, "frame_png_sha256": "0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d", "frame_sha256": "0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d", "number": 2, "report_archive": "reports/frame_002_r1.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_003_r1.png", "frame_bytes": 68426, "frame_png_sha256": "06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43", "frame_sha256": "06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43", "number": 3, "report_archive": "reports/frame_003_r1.verify.json", "verify_passed": true}]
+[PASS] B other frames remain at round 1  :: [{"attempt_round": 2, "frame_archive": "frames/frame_001_r2.png", "frame_bytes": 68521, "frame_png_sha256": "c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4", "frame_sha256": "c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4", "number": 1, "report_archive": "reports/frame_001_r2.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_002_r1.png", "frame_bytes": 68436, "frame_png_sha256": "0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d", "frame_sha256": "0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d", "number": 2, "report_archive": "reports/frame_002_r1.verify.json", "verify_passed": true}, {"attempt_round": 1, "frame_archive": "frames/frame_003_r1.png", "frame_bytes": 68426, "frame_png_sha256": "06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43", "frame_sha256": "06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43", "number": 3, "report_archive": "reports/frame_003_r1.verify.json", "verify_passed": true}]
+[PASS] B packaged r2 PNG metadata identity  :: {'codec': 'render-farm-sample-png/v1', 'frame': 1, 'height': 128, 'job': 'job-d496a025c7a9', 'round': 2, 'width': 192}
+[PASS] B r1 and r2 frame files are different bytes
+[PASS] B event trail records rework_accepted / verify_ok / film_published  :: kinds=['film_published', 'job_created', 'render_ok', 'rework_accepted', 'verify_ok']
+[PASS] B slot reported free and queue drained after completion  :: {"time": "2026-12-06T03:22:56.098582+00:00", "verify_slot": {"occupied": false, "attempt_id": null, "job_id": null, "frame_number": null, "round": null, "pid": null, "started_at": null, "finished_at": "2026-12-06T03:22:55.854881+00:00", "last_result": {"frame": 1, "round": 2, "exit_code": 0}}, "veri
+
+==============================================================================
+C. 本轮失败保留原成片；成功返工后替换；渲染失败同样保旧片
+==============================================================================
+[PASS] C POST /jobs -> 201  :: status=201
+[PASS] C baseline published_round=1
+[PASS] C current download is film r1 with header
+[PASS] C /film/download equals /films/1/download
+[PASS] C verify-fail rework accepted -> 201  :: status=201
+[PASS] C active attempt status=verify_failed
+[PASS] C failure reason recorded  :: injected verification failure (--fail)
+[PASS] C verify report persisted with passed=false  :: reason=injected verification failure (--fail)
+[PASS] C after failed round published_round stays 1  :: round=1 status=failed
+[PASS] C current film still byte-identical to the original r1  :: header=1
+[PASS] C recovery rework accepted -> 201  :: status=201
+[PASS] C published_round advanced to 2 and job published  :: round=2 status=published
+[PASS] C current download now serves film r2 (header + different bytes)  :: header=2
+[PASS] C film r2 manifest: frame2 at attempt round 3, frame1 at round 1  :: [{"attempt_round": 1, "frame_archive": "frames/frame_001_r1.png", "frame_bytes": 68490, "frame_png_sha256": "2724623a4bf64b278cfeef8b0d29b5e3e18c59cf14f3a1014dcd3e8a8b2ecd9b", "frame_sha256": "2724623a4bf64b278cfeef8b0d29b5e3e18c59cf14f3a1014dcd3e8a8b2ecd9b", "number": 1, "report_archive": "reports/frame_001_r1.verify.json", "verify_passed": true}, {"attempt_round": 3, "frame_archive": "frames/frame_002_r3.png", "frame_bytes": 68430, "frame_png_sha256": "8b9e88bb697ed979ca70d00f5712d360d0a00e98b0e3889ed498b35c082fedf2", "frame_sha256": "8b9e88bb697ed979ca70d00f5712d360d0a00e98b0e3889ed498b35c082fedf2", "number": 2, "report_archive": "reports/frame_002_r3.verify.json", "verify_passed": true}]
+[PASS] C old film r1 remains downloadable and unchanged after replacement
+[PASS] C film list rounds are [1,2]
+[PASS] C render-fail rework accepted -> 201  :: status=201
+[PASS] C active attempt status=render_failed  :: [sample_render] ERROR: injected render failure (--fail)
+[PASS] C after render failure published_round stays 2  :: round=2 status=failed
+[PASS] C current film still byte-identical to film r2
+[PASS] C /films/2/download also unchanged
+
+==============================================================================
+D. 作业列表与系统状态
+==============================================================================
+[PASS] job list contains all selftest jobs  :: count=3
+[PASS] system endpoint reports worker alive and slot free  :: {"time": "2026-12-06T03:22:57.814444+00:00", "verify_slot": {"occupied": false, "attempt_id": null, "job_id": null, "frame_number": null, "round": null, "pid": null, "started_at": null, "finished_at": "2026-12-06T03:22:57.481709+00:00", "la
+
+==============================================================================
+SUMMARY
+==============================================================================
+TOTAL=60 PASSED=60 FAILED=0
+[run_selftest] selftest finished; uvicorn log: /workspace/data-cert-uvicorn.log

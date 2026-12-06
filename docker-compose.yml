@@ -1,0 +1,23 @@
+services:
+  render-farm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: render-farm-api:latest
+    container_name: render-farm-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATA_DIR=/data
+      - TZ=UTC
+    volumes:
+      # Frame files, verify reports, published film zips and state.db live on
+      # the host so artifacts survive container rebuilds and can be inspected.
+      - ./data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status==200 else 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 8s

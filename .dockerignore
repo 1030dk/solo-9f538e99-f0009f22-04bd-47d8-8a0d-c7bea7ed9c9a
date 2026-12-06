@@ -1,0 +1,16 @@
+.git
+.gitignore
+data/
+data-*/
+data-selftest/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+/tmp/
+*.log
+selftest-output.log
+examples/

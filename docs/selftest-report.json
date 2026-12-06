@@ -1,0 +1,308 @@
+{
+  "base_url": "http://127.0.0.1:8014",
+  "total": 60,
+  "passed": 60,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "GET /docs -> 200 (Swagger UI)",
+      "passed": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "OpenAPI exposes all key routes",
+      "passed": true,
+      "detail": "missing=[]"
+    },
+    {
+      "name": "unknown job -> 404",
+      "passed": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "invalid frame_count -> 422",
+      "passed": true,
+      "detail": "status=422"
+    },
+    {
+      "name": "POST /jobs -> 201",
+      "passed": true,
+      "detail": "status=201 detail=None"
+    },
+    {
+      "name": "job A status=published",
+      "passed": true,
+      "detail": "published"
+    },
+    {
+      "name": "job A published_round=1",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "all 4 active frames verified",
+      "passed": true,
+      "detail": "['verified', 'verified', 'verified', 'verified']"
+    },
+    {
+      "name": "at least 2 render processes overlapped",
+      "passed": true,
+      "detail": "max_overlap=4"
+    },
+    {
+      "name": "render phase wall time < 3.0s (4x0.8s delay would be >=3.2s serial)",
+      "passed": true,
+      "detail": "span=0.89s"
+    },
+    {
+      "name": "current film download 200 + X-Film-Round=1",
+      "passed": true,
+      "detail": "headers={'x-film-round': '1', 'x-film-sha256': 'b2ce3c3c4317ef122b995956425dbc2fdc5e841d56a25ba0728534a3d39aea5f', 'x-film-size': '277470'}"
+    },
+    {
+      "name": "film is a valid zip with manifest",
+      "passed": true,
+      "detail": "frames=4"
+    },
+    {
+      "name": "manifest has 4 frames all at attempt round 1",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 1, \"frame_archive\": \"frames/frame_001_r1.png\", \"frame_bytes\": 68490, \"frame_png_sha256\": \"75ef96360c01f78371cc3c98994c7ad0402e834e9b5e2c6ad4c2f063d3df76f1\", \"frame_sha256\": \"75ef96360c01f78371cc3c98994c7ad0402e834e9b5e2c6ad4c2f063d3df76f1\", \"number\": 1, \"report_archive\": \"reports/frame_001_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"8528bf4733e05fed425305dfa14901b8f7bc4baa8fe2fba1e932e28f86b2360a\", \"frame_sha256\": \"8528bf4733e05fed425305dfa14901b8f7bc4baa8fe2fba1e932e28f86b2360a\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_003_r1.png\", \"frame_bytes\": 68426, \"frame_png_sha256\": \"40273c52f04e78425ffcc32f92d21d9307f915f2266c9b41089b255dd9883879\", \"frame_sha256\": \"40273c52f04e78425ffcc32f92d21d9307f915f2266c9b41089b255dd9883879\", \"number\": 3, \"report_archive\": \"reports/frame_003_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_004_r1.png\", \"frame_bytes\": 68435, \"frame_png_sha256\": \"0addbd74394c85c5fe9519bae4e6fb8cec734e035a37d043d20e9e36f2563795\", \"frame_sha256\": \"0addbd74394c85c5fe9519bae4e6fb8cec734e035a37d043d20e9e36f2563795\", \"number\": 4, \"report_archive\": \"reports/frame_004_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "packaged PNG frame 1 meta round=1",
+      "passed": true,
+      "detail": "{'codec': 'render-farm-sample-png/v1', 'frame': 1, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}"
+    },
+    {
+      "name": "packaged PNG frame 2 meta round=1",
+      "passed": true,
+      "detail": "{'codec': 'render-farm-sample-png/v1', 'frame': 2, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}"
+    },
+    {
+      "name": "packaged PNG frame 3 meta round=1",
+      "passed": true,
+      "detail": "{'codec': 'render-farm-sample-png/v1', 'frame': 3, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}"
+    },
+    {
+      "name": "packaged PNG frame 4 meta round=1",
+      "passed": true,
+      "detail": "{'codec': 'render-farm-sample-png/v1', 'frame': 4, 'height': 128, 'job': 'job-1ac430f731dc', 'round': 1, 'width': 192}"
+    },
+    {
+      "name": "attempt frame endpoint serves PNG",
+      "passed": true,
+      "detail": "status=200 ctype=image/png"
+    },
+    {
+      "name": "verify report endpoint returns passed=true with checks",
+      "passed": true,
+      "detail": "status=200 checks=6"
+    },
+    {
+      "name": "films list contains exactly round 1",
+      "passed": true,
+      "detail": "{\"job_id\":\"job-1ac430f731dc\",\"published_round\":1,\"items\":[{\"round\":1,\"id\":\"film-4aa82d4bb7f3\",\"sha256\":\"b2ce3c3c4317ef122b995956425dbc2fdc5e841d56a25ba0728534a3d39aea5f\",\"size_bytes\":277470,\"frame_cou"
+    },
+    {
+      "name": "rework unknown frame -> 404",
+      "passed": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "B POST /jobs -> 201",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "observed old-round verify process in slot",
+      "passed": true,
+      "detail": "pid=1110 frame=1"
+    },
+    {
+      "name": "B rework accepted -> 201",
+      "passed": true,
+      "detail": "status=201 detail=None"
+    },
+    {
+      "name": "B frame active_round bumped 1 -> 2",
+      "passed": true,
+      "detail": "active_round=2 status=pending"
+    },
+    {
+      "name": "B immediately after rework the OLD r1 verify is still running (same pid, round 1)",
+      "passed": true,
+      "detail": "slot={\"occupied\": true, \"attempt_id\": \"att-f55dcd546228\", \"job_id\": \"job-d496a025c7a9\", \"frame_number\": 1, \"round\": 1, \"pid\": 1110, \"started_at\": \"2026-12-06T03:22:52.400471+00:00\", \"finished_at\": null, \"last_result\": {\"frame\": 4, \"round\": 1, \"exit_code\": 0}}"
+    },
+    {
+      "name": "B stale r1 verify finished after the rework was accepted",
+      "passed": true,
+      "detail": "rework@2026-12-06T03:22:52.416006+00:00 verify_finished@2026-12-06T03:22:53.450781+00:00"
+    },
+    {
+      "name": "B while current set incomplete, published_round stays 0 (old set never published)",
+      "passed": true,
+      "detail": "published_round=0 films=0"
+    },
+    {
+      "name": "B eventually published film round 1 for this job",
+      "passed": true,
+      "detail": "round=1 status=published"
+    },
+    {
+      "name": "single verify slot: max concurrent sample_verify processes == 1",
+      "passed": true,
+      "detail": "max_concurrent=1"
+    },
+    {
+      "name": "verify processes were actually sampled from /proc",
+      "passed": true,
+      "detail": "pids=[1110, 1113, 1114, 1115]"
+    },
+    {
+      "name": "B published manifest carries reworked frame at attempt round 2",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 2, \"frame_archive\": \"frames/frame_001_r2.png\", \"frame_bytes\": 68521, \"frame_png_sha256\": \"c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4\", \"frame_sha256\": \"c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4\", \"number\": 1, \"report_archive\": \"reports/frame_001_r2.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d\", \"frame_sha256\": \"0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_003_r1.png\", \"frame_bytes\": 68426, \"frame_png_sha256\": \"06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43\", \"frame_sha256\": \"06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43\", \"number\": 3, \"report_archive\": \"reports/frame_003_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "B other frames remain at round 1",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 2, \"frame_archive\": \"frames/frame_001_r2.png\", \"frame_bytes\": 68521, \"frame_png_sha256\": \"c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4\", \"frame_sha256\": \"c4c90f6e65037847bce7bd2f96905920c76e2c73d1063add59264de39ca8b6f4\", \"number\": 1, \"report_archive\": \"reports/frame_001_r2.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d\", \"frame_sha256\": \"0448806106596aeebeb1742e134d5f78e52873c1ecab218cae39b09e30e6491d\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_003_r1.png\", \"frame_bytes\": 68426, \"frame_png_sha256\": \"06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43\", \"frame_sha256\": \"06e7e85d2774e750c105cb3af70b83bc422d800996babb4fc1f0eaf15d323f43\", \"number\": 3, \"report_archive\": \"reports/frame_003_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "B packaged r2 PNG metadata identity",
+      "passed": true,
+      "detail": "{'codec': 'render-farm-sample-png/v1', 'frame': 1, 'height': 128, 'job': 'job-d496a025c7a9', 'round': 2, 'width': 192}"
+    },
+    {
+      "name": "B r1 and r2 frame files are different bytes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "B event trail records rework_accepted / verify_ok / film_published",
+      "passed": true,
+      "detail": "kinds=['film_published', 'job_created', 'render_ok', 'rework_accepted', 'verify_ok']"
+    },
+    {
+      "name": "B slot reported free and queue drained after completion",
+      "passed": true,
+      "detail": "{\"time\": \"2026-12-06T03:22:56.098582+00:00\", \"verify_slot\": {\"occupied\": false, \"attempt_id\": null, \"job_id\": null, \"frame_number\": null, \"round\": null, \"pid\": null, \"started_at\": null, \"finished_at\": \"2026-12-06T03:22:55.854881+00:00\", \"last_result\": {\"frame\": 1, \"round\": 2, \"exit_code\": 0}}, \"veri"
+    },
+    {
+      "name": "C POST /jobs -> 201",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "C baseline published_round=1",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C current download is film r1 with header",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C /film/download equals /films/1/download",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C verify-fail rework accepted -> 201",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "C active attempt status=verify_failed",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C failure reason recorded",
+      "passed": true,
+      "detail": "injected verification failure (--fail)"
+    },
+    {
+      "name": "C verify report persisted with passed=false",
+      "passed": true,
+      "detail": "reason=injected verification failure (--fail)"
+    },
+    {
+      "name": "C after failed round published_round stays 1",
+      "passed": true,
+      "detail": "round=1 status=failed"
+    },
+    {
+      "name": "C current film still byte-identical to the original r1",
+      "passed": true,
+      "detail": "header=1"
+    },
+    {
+      "name": "C recovery rework accepted -> 201",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "C published_round advanced to 2 and job published",
+      "passed": true,
+      "detail": "round=2 status=published"
+    },
+    {
+      "name": "C current download now serves film r2 (header + different bytes)",
+      "passed": true,
+      "detail": "header=2"
+    },
+    {
+      "name": "C film r2 manifest: frame2 at attempt round 3, frame1 at round 1",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 1, \"frame_archive\": \"frames/frame_001_r1.png\", \"frame_bytes\": 68490, \"frame_png_sha256\": \"2724623a4bf64b278cfeef8b0d29b5e3e18c59cf14f3a1014dcd3e8a8b2ecd9b\", \"frame_sha256\": \"2724623a4bf64b278cfeef8b0d29b5e3e18c59cf14f3a1014dcd3e8a8b2ecd9b\", \"number\": 1, \"report_archive\": \"reports/frame_001_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 3, \"frame_archive\": \"frames/frame_002_r3.png\", \"frame_bytes\": 68430, \"frame_png_sha256\": \"8b9e88bb697ed979ca70d00f5712d360d0a00e98b0e3889ed498b35c082fedf2\", \"frame_sha256\": \"8b9e88bb697ed979ca70d00f5712d360d0a00e98b0e3889ed498b35c082fedf2\", \"number\": 2, \"report_archive\": \"reports/frame_002_r3.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "C old film r1 remains downloadable and unchanged after replacement",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C film list rounds are [1,2]",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C render-fail rework accepted -> 201",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "C active attempt status=render_failed",
+      "passed": true,
+      "detail": "[sample_render] ERROR: injected render failure (--fail)"
+    },
+    {
+      "name": "C after render failure published_round stays 2",
+      "passed": true,
+      "detail": "round=2 status=failed"
+    },
+    {
+      "name": "C current film still byte-identical to film r2",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "C /films/2/download also unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "job list contains all selftest jobs",
+      "passed": true,
+      "detail": "count=3"
+    },
+    {
+      "name": "system endpoint reports worker alive and slot free",
+      "passed": true,
+      "detail": "{\"time\": \"2026-12-06T03:22:57.814444+00:00\", \"verify_slot\": {\"occupied\": false, \"attempt_id\": null, \"job_id\": null, \"frame_number\": null, \"round\": null, \"pid\": null, \"started_at\": null, \"finished_at\": \"2026-12-06T03:22:57.481709+00:00\", \"la"
+    }
+  ]
+}

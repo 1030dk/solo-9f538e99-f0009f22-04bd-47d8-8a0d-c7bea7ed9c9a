@@ -1,0 +1,69 @@
+== 1) health ==
+{
+    "status": "ok",
+    "version": "1.0.0",
+    "system": {
+        "time": "2026-12-06T03:20:24.225395+00:00",
+        "verify_slot": {
+            "occupied": false,
+            "attempt_id": null,
+            "job_id": null,
+            "frame_number": null,
+            "round": null,
+            "pid": null,
+
+== 2) submit a 3-frame job with small delays ==
+job id: job-c2e21cd9ac11
+
+== 3) wait for the first published film ==
+published_round: 1 | status: published
+  frame   1: active_round=1 status=verified
+  frame   2: active_round=1 status=verified
+  frame   3: active_round=1 status=verified
+
+== 4) download current film (round 1) and hash it ==
+x-film-round: 1
+24316b24c2db48e002e81e5e6585715962bfb8bba404424fbe2da93f149cc4df  /tmp/tmp.jQrzXU8oyK/film-r1.zip
+
+== 5) accept a single-frame rework of frame 2 with injected VERIFY failure ==
+published_round: 1 | job status: failed
+  frame 2 active round: 2 status: verify_failed
+  failure: injected verification failure (--fail)
+
+== 6) current download must still be the original round-1 film, byte-identical ==
+x-film-round: 1
+24316b24c2db48e002e81e5e6585715962bfb8bba404424fbe2da93f149cc4df  /tmp/tmp.jQrzXU8oyK/film-after-fail.zip
+
+== 7) rework frame 2 again with success -> film round 2 replaces it ==
+x-film-round: 2
+1683270bc6597fb4fe3567d5f3742222d2f5fd227c5919545bbd575061b2e3bf  /tmp/tmp.jQrzXU8oyK/film-r2.zip
+published_round: 2 | films: [1, 2]
+  frame   1: active_round=1 status=verified
+  frame   2: active_round=3 status=verified
+  frame   3: active_round=1 status=verified
+
+== 8) shared verify slot / queue state ==
+{
+    "time": "2026-12-06T03:20:26.854308+00:00",
+    "verify_slot": {
+        "occupied": false,
+        "attempt_id": null,
+        "job_id": null,
+        "frame_number": null,
+        "round": null,
+        "pid": null,
+        "started_at": null,
+        "finished_at": "2026-12-06T03:20:26.518571+00:00",
+        "last_result": {
+            "frame": 2,
+            "round": 3,
+            "exit_code": 0
+        }
+    },
+    "verify_queue_depth": 0,
+    "active_render_tasks": 0,
+    "live_subprocesses": 0,
+    "verify_worker_alive": true
+}
+
+Demo walkthrough completed for job job-c2e21cd9ac11

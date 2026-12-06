@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "check": "png_signature_and_chunks",
+      "detail": "5 chunks, crc ok",
+      "passed": true
+    },
+    {
+      "check": "pixel_checksum",
+      "detail": "raw_sha256=efc481570f07d2da…",
+      "passed": true
+    },
+    {
+      "check": "metadata_job",
+      "detail": "meta.job='demo-job'",
+      "passed": true
+    },
+    {
+      "check": "metadata_frame",
+      "detail": "meta.frame=7 expected=7",
+      "passed": true
+    },
+    {
+      "check": "metadata_round",
+      "detail": "meta.round=1 expected=1",
+      "passed": true
+    },
+    {
+      "check": "dimensions",
+      "detail": "192x128",
+      "passed": true
+    }
+  ],
+  "frame_number": 7,
+  "frame_path": "examples/frame-007-r1.png",
+  "frame_png_sha256": "38b17bec3f9ffbfe6d6c3ec961ebfbfea12ce4a3381fac5cb004b47bdbc43e0c",
+  "frame_raw_sha256": "efc481570f07d2da6c1f433f89682fd612f93360548fddf10387e54d0399186b",
+  "height": 128,
+  "job_id": "demo-job",
+  "passed": true,
+  "png_bytes": 68599,
+  "reason": null,
+  "round": 1,
+  "verified_at": "2026-12-06T03:08:44.156955+00:00",
+  "verifier_pid": 256,
+  "width": 192
+}

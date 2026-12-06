@@ -1,0 +1,21 @@
+# Runtime data (SQLite state, frames, reports, films)
+/data/
+/data-*/
+/data-selftest/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Logs and local test output
+*.log
+selftest-output.log
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
