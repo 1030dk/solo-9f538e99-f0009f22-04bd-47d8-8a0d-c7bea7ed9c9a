@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,12 +23,30 @@ from .db import (
     Database,
 )
 from .models import InjectionConfig, JobCreate, ReworkRequest
-from .storage import attempt_relpaths, build_film, resolve, signature_for_active
+from .storage import (
+    attempt_relpaths,
+    build_film,
+    cleanup_tmp_film_files,
+    discard_film_artifacts,
+    film_manifest_path,
+    inspect_film_archive,
+    list_film_zip_rounds,
+    list_unrecorded_film_zips,
+    resolve,
+    sha256_file,
+    signature_for_active,
+)
 from .util import now_iso, short_tail
 
 logger = logging.getLogger("render-farm.coordinator")
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+# Test seam (scripts/recovery_test.py): when set to "zip_built", the publish
+# path performs a hard process exit (os._exit, no cleanup) immediately after
+# the film zip+manifest are durably written and before the history/pointer
+# transaction. Unset in normal operation; never triggers otherwise.
+CRASH_AFTER_ZIP_BUILT = "zip_built"
 
 
 @dataclass
@@ -111,10 +130,28 @@ class Coordinator:
     async def start(self) -> None:
         self._worker = asyncio.create_task(self._verify_worker(), name="verify-slot-worker")
         await self._reconcile_after_restart()
-        # Recover any publish that may have been interrupted between verify and
-        # publication (best effort).
+        # Crash-safe publication recovery for every job: adopt/promote films
+        # left mid-publication by a previous process, and record why an
+        # unpointered history film cannot become the current download.
         for job in self.db.list_jobs():
-            await self.maybe_publish(job["id"])
+            try:
+                cleanup_tmp_film_files(self.data_dir, job["id"])
+            except Exception:  # noqa: BLE001 - cleanup is best effort
+                logger.exception("temp film cleanup failed job=%s", job["id"])
+            try:
+                await self.maybe_publish(job["id"], startup=True)
+            except Exception as exc:  # noqa: BLE001 - one bad job must not block startup
+                logger.exception("startup publication recovery failed job=%s", job["id"])
+                try:
+                    self.db.add_event(
+                        "film_recovery_error",
+                        f"启动发布对账时发生异常：{type(exc).__name__}: {str(exc)[:300]}；"
+                        f"已入历史的成片与当前指针保持原样，上一版下载不受影响，"
+                        f"可再次重启触发对账或人工核对卷内产物",
+                        job_id=job["id"],
+                    )
+                except Exception:  # noqa: BLE001 - event trail is best effort
+                    logger.exception("failed to record film_recovery_error event job=%s", job["id"])
         logger.info("coordinator started; data_dir=%s", self.data_dir)
 
     async def stop(self) -> None:
@@ -504,13 +541,28 @@ class Coordinator:
         await self.maybe_publish(req.job_id)
 
     # -- publication ------------------------------------------------------
-    async def maybe_publish(self, job_id: str) -> None:
-        """Publish a new film iff every frame's *active* round is verified.
+    async def maybe_publish(self, job_id: str, *, startup: bool = False) -> None:
+        """Crash-safe, idempotent publication of the active frame-round set.
 
-        The per-job lock serializes this against rework acceptance; the
-        signature makes sure an already-published frame-round set is never
-        assembled again, so a late verification of a superseded round can
-        never trigger publication of the old film.
+        The per-job lock serializes this against rework acceptance. The chain
+        is built around the frame-round *signature* (the identity of the set
+        wanted by the current ``frames.active_round`` pointers):
+
+        1. Every active round must be ``verified``. If not, startup runs a
+           diagnosis so an unpointered history film can be explained in the
+           job event trail instead of silently stranded.
+        2. If a history ``films`` row already carries the current signature
+           (normal state, or the old crash window "row committed / pointer not
+           switched"), the pointer is reconciled to it — no new zip/version.
+        3. Else if a verified ``film-rN.zip`` exists on disk without a history
+           row (interruption between assembly and commit), it is checked and
+           adopted with its original bytes.
+        4. Otherwise a new version is assembled and the history insert + pointer
+           switch commit in ONE SQLite transaction.
+
+        Repeated restarts therefore never publish a second version for the
+        same frame-round set; a history film whose signature is stale (a later
+        rework was accepted) is never promoted and stays version-downloadable.
         """
         async with self.job_lock(job_id):
             job = self.db.get_job(job_id)
@@ -519,28 +571,58 @@ class Coordinator:
             frames = self.db.list_frames(job_id)
             if not frames:
                 return  # a job with no frames can never produce a film
-            active: list[tuple[int, int, Any]] = []
+
+            active_pairs = [(f["number"], f["active_round"]) for f in frames]
+            current_sig = signature_for_active(active_pairs)
+
+            active_attempts: list[tuple[int, int, Any]] = []
+            active_ready = True
             for frame in frames:
                 att = self.db.get_attempt_for_round(frame["id"], frame["active_round"])
-                if att is None or att["status"] != ST_VERIFIED:
-                    return
-                active.append((frame["number"], frame["active_round"], att))
+                if att is None:
+                    active_ready = False
+                elif att["status"] != ST_VERIFIED:
+                    active_ready = False
+                else:
+                    active_attempts.append((frame["number"], frame["active_round"], att))
 
-            sig = signature_for_active((number, round_) for number, round_, _ in active)
-            if job["published_signature"] == sig:
-                return  # current active set already published
+            if not active_ready:
+                if startup:
+                    self._diagnose_unpointered_films(job, frames, current_sig)
+                return
 
-            existing_rounds = [f["round"] for f in self.db.list_films(job_id)]
-            new_round = max([job["published_round"], *existing_rounds], default=0) + 1
+            # Case 1: the current set already exists in film history.
+            existing = self.db.list_films_by_signature(job_id, current_sig)
+            if existing:
+                self._ensure_current_pointer(job, current_sig, existing)
+                return
+
+            # Case 2: durable ZIP without a history record -> verify & adopt.
+            if self._adopt_unrecorded_zip(job_id, current_sig, active_pairs) is not None:
+                return
+
+            # Case 3: assemble a brand-new version. Round numbers are monotonic
+            # and never collide with tracked rounds or zips already on disk.
+            recorded_rounds = {f["round"] for f in self.db.list_films(job_id)}
+            disk_rounds = set(list_film_zip_rounds(self.data_dir, job_id))
+            new_round = max(
+                [job["published_round"], *recorded_rounds, *disk_rounds], default=0
+            ) + 1
 
             entries: list[dict[str, Any]] = []
-            for number, round_, att in active:
+            for number, round_, att in active_attempts:
                 frame_path = resolve(self.data_dir, att["frame_relpath"])
                 report_path = resolve(self.data_dir, att["report_relpath"])
                 if frame_path is None or not frame_path.is_file():
                     logger.error(
                         "publish aborted job=%s frame=%s round=%s missing frame",
                         job_id, number, round_,
+                    )
+                    self.db.add_event(
+                        "film_publish_aborted",
+                        f"成片轮次 {new_round} 发布中止：frame {number} round {round_} "
+                        f"帧文件缺失；上一版下载不受影响",
+                        job_id=job_id,
                     )
                     return
                 entries.append(
@@ -558,42 +640,253 @@ class Coordinator:
                     job_id=job_id,
                     film_round=new_round,
                     entries=entries,
-                    signature=sig,
+                    signature=current_sig,
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("film assembly failed job=%s round=%s", job_id, new_round)
                 self.db.add_event(
                     "film_build_error",
-                    f"failed to assemble film round {new_round}",
+                    f"failed to assemble film round {new_round}（打包异常，上一版照常下载）",
                     job_id=job_id,
                 )
                 return
 
+            # Deterministic crash-recovery seam: a hard exit here leaves the
+            # ZIP+manifest durable but no history row / pointer update.
+            if os.environ.get("RF_CRASH_AFTER", "").strip() == CRASH_AFTER_ZIP_BUILT:
+                logger.error(
+                    "RF_CRASH_AFTER=%s: simulated hard interruption before history commit",
+                    CRASH_AFTER_ZIP_BUILT,
+                )
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os._exit(137)
+
             source = {
                 "frames": [
-                    {"number": n, "round": r, "attempt_id": a["id"]}
-                    for n, r, a in active
+                    {"number": number, "round": round_, "attempt_id": att["id"]}
+                    for number, round_, att in active_attempts
                 ]
             }
-            self.db.create_film(
-                job_id=job_id,
-                round_=new_round,
-                zip_relpath=built["zip_relpath"],
-                manifest_relpath=built["manifest_relpath"],
-                sha256=built["sha256"],
-                size_bytes=built["size_bytes"],
-                signature=sig,
-                source_json=json.dumps(source, ensure_ascii=False),
-            )
-            self.db.set_job_published(job_id, new_round, sig)
+            try:
+                self.db.publish_film_atomic(
+                    job_id=job_id,
+                    round_=new_round,
+                    zip_relpath=built["zip_relpath"],
+                    manifest_relpath=built["manifest_relpath"],
+                    sha256=built["sha256"],
+                    size_bytes=built["size_bytes"],
+                    signature=current_sig,
+                    source_json=json.dumps(source, ensure_ascii=False),
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("atomic film commit failed job=%s round=%s", job_id, new_round)
+                self.db.add_event(
+                    "film_publish_error",
+                    f"成片 r{new_round} 的历史/指针事务提交失败；ZIP 已落盘，重启后可核对接管，"
+                    f"上一版下载不受影响",
+                    job_id=job_id,
+                )
+                return
             self.db.add_event(
                 "film_published",
                 f"current round set verified -> film round {new_round} published "
                 f"({built['size_bytes']} bytes, sha256 {built['sha256'][:16]}…); "
-                f"download pointer updated atomically",
+                f"history row and current-download pointer committed atomically; "
+                f"/films/{new_round}/download and /film/download both serve this version",
                 job_id=job_id,
             )
-            logger.info("published film job=%s round=%s sig=%s", job_id, new_round, sig)
+            logger.info("published film job=%s round=%s sig=%s", job_id, new_round, current_sig)
+
+    def _ensure_current_pointer(
+        self, job: Any, sig: str, films: list[Any]
+    ) -> None:
+        """Point the current download at a history film carrying ``sig``.
+
+        No new film is ever created here. If the pointer already references a
+        film with this signature the call is a no-op (except normalizing the
+        cached signature column). Otherwise the highest-round matching history
+        film is promoted — this is the recovery of the
+        "film in history but current still on the previous version" state.
+        """
+        job_id = job["id"]
+        pointer_round = job["published_round"] or 0
+        pointer_film = (
+            self.db.get_film_round(job_id, pointer_round) if pointer_round > 0 else None
+        )
+        if pointer_film is not None and pointer_film["signature"] == sig:
+            if job["published_signature"] != sig:
+                self.db.set_job_published(job_id, pointer_round, sig)
+            return
+
+        candidate = max(films, key=lambda row: row["round"])
+        self.db.set_job_published(job_id, candidate["round"], sig)
+        self.db.add_event(
+            "film_recovered",
+            f"成片 film-r{candidate['round']}.zip 已在历史中，其签名 {sig} 与每帧已验过的"
+            f"当前轮次完全一致；当前下载指针原停在 r{pointer_round}（上一版），"
+            f"已将 r{candidate['round']} 设为当前版。版号、ZIP 字节"
+            f"（{candidate['size_bytes']} 字节，sha256 {candidate['sha256'][:16]}…）原样保留，"
+            f"按版下载 /api/v1/jobs/{job_id}/films/{candidate['round']}/download 与"
+            f"当前下载 /api/v1/jobs/{job_id}/film/download 现在同时生效",
+            job_id=job_id,
+        )
+        logger.info(
+            "recovered history film as current job=%s round=%s sig=%s (was pointer r%s)",
+            job_id, candidate["round"], sig, pointer_round,
+        )
+
+    def _adopt_unrecorded_zip(
+        self, job_id: str, sig: str, active_pairs: list[tuple[int, int]]
+    ) -> Optional[dict[str, Any]]:
+        """Verify and adopt a ``film-rN.zip`` that has no history row.
+
+        Returns the adopted round descriptor, or ``None`` when no adoptable
+        orphan exists (invalid/stale orphans are discarded so the caller can
+        rebuild).
+        """
+        recorded_rounds = {f["round"] for f in self.db.list_films(job_id)}
+        orphans = list_unrecorded_film_zips(self.data_dir, job_id, recorded_rounds)
+        expected_pairs = sorted(active_pairs)
+        for round_, zip_path, sidecar in orphans:
+            manifest = inspect_film_archive(zip_path)
+            manifest_pairs = (
+                sorted((f["number"], f["attempt_round"]) for f in manifest.get("frames", []))
+                if manifest is not None
+                else []
+            )
+            if manifest is None:
+                logger.warning(
+                    "orphan film zip r%s failed integrity check; discarding for rebuild job=%s",
+                    round_, job_id,
+                )
+                discard_film_artifacts(zip_path, sidecar)
+                self.db.add_event(
+                    "film_orphan_rebuilt",
+                    f"发现已落盘但历史无记录的 film-r{round_}.zip，完整性核对"
+                    f"（zip CRC / manifest / 帧 SHA-256）失败，判定为中断半成品并移除，"
+                    f"随后按当前已验轮次重打",
+                    job_id=job_id,
+                )
+                continue
+            if (
+                manifest.get("signature") != sig
+                or int(manifest.get("film_round", -1)) != round_
+                or manifest_pairs != expected_pairs
+            ):
+                logger.warning(
+                    "orphan film zip r%s does not match current active set sig=%s; "
+                    "discarding for rebuild job=%s",
+                    round_, sig, job_id,
+                )
+                discard_film_artifacts(zip_path, sidecar)
+                self.db.add_event(
+                    "film_orphan_rebuilt",
+                    f"发现已落盘但历史无记录的 film-r{round_}.zip，但其帧轮次集合 "
+                    f"{manifest_pairs} 与当前已验轮次 {expected_pairs}（签名 {sig}）不一致；"
+                    f"不采纳旧字节，已移除该孤儿包并按当前轮次重打",
+                    job_id=job_id,
+                )
+                continue
+
+            manifest_rel = f"jobs/{job_id}/films/film-r{round_}.manifest.json"
+            manifest_path = film_manifest_path(self.data_dir, job_id, round_)
+            if not manifest_path.is_file():
+                # Crash landed after zip replace but before the sidecar manifest
+                # write: reconstruct the sidecar from the verified in-zip copy.
+                from .storage import _atomic_write_json
+
+                _atomic_write_json(manifest_path, manifest)
+            source = {
+                "frames": [
+                    {"number": f["number"], "round": f["attempt_round"]}
+                    for f in manifest["frames"]
+                ]
+            }
+            zip_rel = f"jobs/{job_id}/films/film-r{round_}.zip"
+            sha = sha256_file(zip_path)
+            size = zip_path.stat().st_size
+            self.db.publish_film_atomic(
+                job_id=job_id,
+                round_=round_,
+                zip_relpath=zip_rel,
+                manifest_relpath=manifest_rel,
+                sha256=sha,
+                size_bytes=size,
+                signature=sig,
+                source_json=json.dumps(source, ensure_ascii=False),
+            )
+            self.db.add_event(
+                "film_recovered",
+                f"ZIP 已落盘但历史尚无记录的 film-r{round_}.zip 核对通过"
+                f"（zip CRC 全部完好、每帧 SHA-256 与 manifest 一致、帧轮次等于每帧已验"
+                f"当前轮）；已补登历史并原子设为当前版，沿用原 ZIP 字节"
+                f"（{size} 字节，sha256 {sha[:16]}…），未重打；按版下载与当前下载同时生效",
+                job_id=job_id,
+            )
+            logger.info(
+                "adopted unrecorded film zip job=%s round=%s sig=%s", job_id, round_, sig
+            )
+            return {"round": round_}
+        return None
+
+    def _diagnose_unpointered_films(
+        self, job: Any, frames: list[Any], current_sig: str
+    ) -> None:
+        """Explain, in the job event trail, why history films ahead of the
+        current pointer are not promoted after a restart.
+
+        The rule: an unpointered film is promoted only when its signature still
+        equals every frame's verified active set. If any frame has since
+        accepted a rework (active round advanced, and the new round is not yet
+        all-verified), the old film stays available strictly via its
+        versioned download while the previous current film keeps serving.
+        """
+        job_id = job["id"]
+        pointer_round = job["published_round"] or 0
+        frames_by_number = {f["number"]: f for f in frames}
+        for film in self.db.list_films(job_id):
+            if film["round"] <= pointer_round:
+                continue
+            if film["signature"] == current_sig:
+                # Defensive: ready-path normally handles this before diagnosis.
+                self._ensure_current_pointer(job, current_sig, [film])
+                continue
+            try:
+                source = json.loads(film["source_json"] or "{}")
+            except json.JSONDecodeError:
+                source = {}
+            film_round_by_number = {
+                item.get("number"): item.get("round") for item in source.get("frames", [])
+            }
+            mismatches: list[str] = []
+            for number in sorted(frames_by_number):
+                frame = frames_by_number[number]
+                active_round = frame["active_round"]
+                film_round = film_round_by_number.get(number)
+                if film_round != active_round:
+                    att = self.db.get_attempt_for_round(frame["id"], active_round)
+                    status = att["status"] if att is not None else "missing"
+                    mismatches.append(
+                        f"帧 {number}: 该成片记录 round {film_round}，"
+                        f"返工后当前活动轮为 round {active_round}（{status}）"
+                    )
+            detail = "；".join(mismatches) or (
+                f"成片签名 {film['signature']} 与当前签名 {current_sig} 不一致"
+            )
+            self.db.add_event(
+                "film_recovery_skipped",
+                f"成片 r{film['round']} 已列入历史（{film['size_bytes']} 字节，版号与 ZIP 字节"
+                f"保留），但 {detail}；按发布规则它不能设为当前版，仅保留按版号下载 "
+                f"/api/v1/jobs/{job_id}/films/{film['round']}/download。"
+                f"当前下载继续指向 r{pointer_round}（上一版，照常下载）；"
+                f"待所有帧当前轮重新验过并发布新片后，当前指针才会前进",
+                job_id=job_id,
+            )
+            logger.warning(
+                "recovery skipped unpointered film job=%s round=r%s: %s",
+                job_id, film["round"], detail,
+            )
 
     # -- helpers ----------------------------------------------------------
     @staticmethod

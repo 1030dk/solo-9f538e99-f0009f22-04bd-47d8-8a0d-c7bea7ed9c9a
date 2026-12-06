@@ -240,7 +240,7 @@ SELFTEST_REPORT=/workspace/data-cert/selftest-report.json \
    本地真实运行与 60 项 E2E；首次在有 Docker 的机器上执行
    `docker compose up --build` 时需能访问 PyPI 拉取锁定依赖（worker
    本身零第三方依赖）。建议交付后在目标环境补一次
-   `docker compose up --build` + `docker compose exec api python
+   `docker compose up --build` + `docker compose exec render-farm python
    /app/scripts/selftest.py` 的冒烟记录。
 2. **单槽是进程内实现，要求 API 单 worker**：Docker CMD 已固定
    单 uvicorn worker；若用 `--workers N` 或多副本部署，每个进程各有
@@ -277,7 +277,7 @@ SELFTEST_REPORT=/workspace/data-cert/selftest-report.json \
 # 方式 A：Docker（目标机器）
 docker compose up --build -d
 open http://localhost:8000/docs
-docker compose exec -T api python /app/scripts/selftest.py
+docker compose exec -T render-farm python /app/scripts/selftest.py
 
 # 方式 B：本机 venv（本交付实际采用的验证方式）
 python3 -m venv /tmp/rfvenv
@@ -285,3 +285,191 @@ python3 -m venv /tmp/rfvenv
 PYTHON=/tmp/rfvenv/bin/python ./scripts/run_selftest.sh 8000
 # 期望：TOTAL=60 PASSED=60 FAILED=0
 ```
+
+---
+
+# 五、返工发布链路修复（2026-12-06 第二轮返工）
+
+## 5.1 这次要修的问题（复述）
+
+返工成片**已列入历史**（`films` 表已有该行、`film-rN.zip` 已在卷上）、
+而**当前下载指针** `jobs.published_round` 还停在上一版时，服务一旦中断，
+旧逻辑重启后会把**同一组帧轮次再发一版**（新增一个同签名的 `film-rN+1.zip`
+并把指针切到重复版）。要求：
+
+1. 新成片列入历史时，按版下载（`/films/{round}/download`）与当前下载
+   （`/film/download`）必须同时生效；
+2. 沿用原数据卷（`./data:/data`）与原 API；已入历史的成片保留版号与
+   ZIP 字节，不得重编号/删除/重打；
+3. 待恢复成片若仍对应“每帧已验过的当前轮”，重启后应设为当前版；
+4. 只要其中一帧之后又受理了返工，这份成片只保留按版号下载，不得提升；
+5. ZIP 已落盘但历史无记录时，可核对后续发，也可重打；
+6. 重复重启不得为同一组帧轮次再发一版；恢复失败时上一版照常下载，
+   作业详情可查原因；
+7. Docker Compose 启动、`/docs` 查成片并下载；自测正常发布与两处中断
+   后的恢复。
+
+## 5.2 修复前先复现（真实执行，非推断）
+
+用独立驱动脚本（`/tmp/repro/run_repro.py` + `seed_orphan.py`，不入仓库）
+在全新 `DATA_DIR` 上：API 建 2 帧作业并发布 r1 → 停服 → 用本项目
+`app.db/app.storage` + 真实 worker 子进程播种“旧非原子链路崩溃窗口”状态
+（帧 1 补到 round-2 且真实验过，按 `1:2,2:1` 打包 `film-r2.zip` 并插入
+`films` 历史行，但**不**更新 `jobs` 指针，指针仍为 r1 / 签名 `1:1,2:1`）
+→ 用**修复前代码**重启。实测：
+
+```
+SEEDED_ORPHAN job-6a97b57bf958 sig=1:2,2:1 zip_sha=200b8bdd9facdea9…
+POINTER_STILL 1 1:1,2:1
+AFTER RESTART (pre-fix code): published_round= 3 films=[1,2,3]
+  DB film round 2 sig=1:2,2:1 sha=200b8bdd9facdea9…   # 历史里的原片
+  DB film round 3 sig=1:2,2:1 sha=f3434989c2dc7f2d…   # 重启重复打出的同集新片
+  DB job pointer 3 1:2,2:1
+```
+
+根因有两层：
+
+- 发布时 `db.create_film()` 与 `db.set_job_published()` 是**两次各自提交**
+  的写事务，中间崩溃就会留下“历史有新版、指针指旧版”；
+- 重启补偿 `maybe_publish` 的去重只比对 `jobs.published_signature`，
+  且新版本号取 `max(published_round, 已存在 film rounds)+1`——孤儿 r2
+  已在历史里，于是给同一签名分配 r3 并重新打包。签名身份在 `films` 行里
+  本来就有，却没有被用于幂等判定。
+
+## 5.3 修复设计（改动文件）
+
+| 文件 | 改动 |
+| --- | --- |
+| `app/db.py` | 新增 `Database.publish_film_atomic()`：**一个事务**内插入 `films` 行并更新 `jobs.published_round/published_signature`（失败 rollback）；新增 `list_films_by_signature()` 按帧轮次签名查历史片。schema 未变，旧 `state.db` 直接沿用。 |
+| `app/storage.py` | 新增 `inspect_film_archive()`（zip `testzip` CRC、manifest 格式、每帧归档字节 SHA-256 与 manifest 记录一致、帧齐全）、`list_unrecorded_film_zips()`（有 zip 无历史行的孤儿包）、`list_film_zip_rounds()`、`cleanup_tmp_film_files()`（清 `*.tmp-*` 半成品）、`discard_film_artifacts()`、`film_manifest_path()`；manifest 格式常量复用。 |
+| `app/coordinator.py` | 重写发布链 `maybe_publish(job_id, startup=...)` 为四步幂等链：① 计算全部帧**活动轮**签名并判定是否全部 `verified`（未就绪且为启动对账时，`_diagnose_unpointered_films()` 对“版号 > 当前指针”的历史片逐帧比对轮次/状态，写 `film_recovery_skipped` 事件说明为何不能提升）；② 历史已有同签名片 → `_ensure_current_pointer()` 只对账指针（指针在旧版则提升最高匹配版，发 `film_recovered` 事件），**绝不新建**；③ 否则扫描无历史记录的孤儿 zip，核对通过则 `publish_film_atomic` 补登+切指针、**沿用原 ZIP 字节**（sidecar manifest 缺失时从 zip 内 manifest 重建），损坏/签名不符则删除孤儿并走重打（`film_orphan_rebuilt` 事件）；④ 都没有才打包，版号取 `max(指针, 历史版号, 磁盘 zip 版号)+1`，打包后原子提交，成功发 `film_published`。`start()` 在中断对账后对每个作业执行 `cleanup_tmp_film_files` + `maybe_publish(startup=True)`，且**每个作业的恢复包在独立 try/except 中**：单个作业对账异常只记 `film_recovery_error` 事件与日志，不阻断 API 启动，其他作业与该作业的上一版下载不受影响。新增测试钩子 `RF_CRASH_AFTER=zip_built`：ZIP 落盘后、事务前 `os._exit(137)`。 |
+| `app/main.py` | 按版下载/manifest 路由模板参数由 `{round_}` 改为 `{round}`，与 README/任务表述及 OpenAPI 一致；**具体 URL 不变**（`/films/2/download` 照常）。 |
+| `scripts/recovery_test.py`（新增，943 行，纯标准库 HTTP/进程控制 + 复用 `app.db/app.storage` 播种） | 78 项断言的崩溃恢复专项：自管多个 uvicorn（独立 `DATA_DIR`/端口/进程组，SIGTERM/SIGKILL 收尾），覆盖 R0 正常发布+`/docs`+两次重启幂等；R1 钩子硬中断“ZIP 有/历史无”→核对采纳且字节一致→再重启稳定；R1b 更窄窗口（ZIP 已 rename 但 sidecar manifest 未写）→从 zip 内 manifest 重建 sidecar 后采纳；R2 播种“历史 r2/指针 r1”→重启提升 r2、字节保留、无 r3、反复重启无同签名重复行；R3 孤儿 r2 对应帧已再返工到 r3 且验片失败→r2 仅按版下载且字节不变、当前 r1 字节不变、事件含 `film_recovery_skipped` 原因，随后 API 成功返工发 r3、r2 仍按版保留、重启稳定；R4 后续返工 r3 已验过→启动直接发新片 r3、孤儿 r2 不被提升且字节保留；R5 损坏孤儿 zip→核对失败移除并重打同版号 r2。报告写 `docs/recovery-report.json`。 |
+| `scripts/run_recovery_test.sh`（新增） | 一键跑恢复专项，默认报告 `docs/recovery-report.json`、数据根 `/tmp/rf-recovery`。 |
+| `README.md` | 增补第 4.6 条“发布链路崩溃安全、重启幂等”完整语义、Docker/本地运行恢复测试命令、`/docs` 查片下载说明、仓库结构更新。 |
+| `docs/` | 新增 `recovery-report.json`（78/78）、`recovery-run.txt`（完整通过日志）、`live-walkthrough.txt`（:8000 实测记录）、`selftest-live-run.txt`（对 :8000 跑的 60 项）；刷新 `selftest-report.json`/`selftest-run.txt`（最终代码 60/60）与 `demo-curl-transcript.txt`（修复后 :8000 实测转录）。 |
+
+设计上刻意**没有**给 `films(job_id, signature)` 加唯一索引：修复前的 buggy
+卷里可能已经存在同签名的重复历史行，而需求要求“已列入历史的成片须保留版号
+和 ZIP 字节”，故幂等放在应用层（同签名只对账/采纳，不再插入），所有历史行
+与文件都保留、仍可按各自版号下载。
+
+## 5.4 实测结果（本沙箱真实执行）
+
+环境：宿主 Debian Python 3.11.2（无 pip/ensurepip，经 get-pip 装用户级 pip
+后按 `requirements.txt` 安装 fastapi 0.115.6 / uvicorn 0.34.0 / pydantic
+2.10.4，并装 pyflakes）；**仍无 docker / podman / docker.sock / sudo**
+（`/usr/local/bin/docker-entrypoint.sh` 是 Node 镜像入口，与容器运行时无关），
+故 Docker Compose 无法在本沙箱实际起栈（见待补 1），改为按 Dockerfile CMD
+原样在 `0.0.0.0:8000`、`DATA_DIR=/workspace/data`（即 compose 的
+`./data:/data` 宿主侧）真实起服验证。
+
+- 静态：`python -m compileall app workers scripts` → COMPILE OK；
+  `python -m pyflakes app workers scripts` → **exit 0 无告警**。
+- **修复后同一复现脚本**（播种 R2 状态后重启）：
+  ```
+  SEEDED_ORPHAN … sig=1:2,2:1 zip_sha=757cd3774d2defa8…
+  POINTER_STILL 1 1:1,2:1
+  AFTER RESTART (fixed code): published_round= 2 films=[1,2]
+    DB film round 2 sig=1:2,2:1 sha=757cd3774d2defa8…   # 原字节，未重打
+    DB job pointer 2 1:2,2:1
+  ```
+  重复版消失，孤儿被提升为当前，ZIP SHA 与播种文件逐字节一致。
+- **恢复专项 `scripts/recovery_test.py`：TOTAL=78 PASSED=78 FAILED=0**
+  （`docs/recovery-report.json`、`docs/recovery-run.txt`，最终代码那次运行）。关键实测值：
+  - R1 硬中断：钩子触发后服务进程 `rc=137`；崩溃点磁盘有
+    `films/film-r1.zip`（本轮 hash `9b47c0efc257c591…`）+ sidecar manifest，DB
+    `films=[]`、指针 0；重启后采纳，当前/按版下载头 `X-Film-Round: 1`、
+    `X-Film-Sha256=9b47c0ef…` 与孤儿文件**完全相同**（未重打），事件含
+    `film_recovered`“核对通过…未重打”；第二次重启历史仍 `[1]`、签名行 1 条、
+    字节不变。
+  - R1b 窄窗（删除 sidecar 模拟 zip rename 后、manifest 写入前崩溃）：
+    `inspect_film_archive` 对孤儿 zip 全项核对通过（签名 `1:1,2:1`）；重启后
+    sidecar 从 zip 内 `manifest.json` 重建且签名/版号一致，原 ZIP 字节
+    `272030ae4e1115f8…` 原样成为当前 r1。
+  - R2 历史孤儿：提升后当前 r2 服务字节 `c34212e4c5a8e90e…` == 播种 r2 hash；
+    r1 仍可按版下载且 hash 不变；再重启两轮后 DB 轮次 `[1,2]`、
+    `sig_counts={'1:1,2:1':1,'1:2,2:1':1}`（无同签名重复行）。
+  - R3 过期孤儿+失败新轮：重启后作业 `status=failed`、指针仍 1；当前 r1
+    字节与基线一致；`/films/2/download` 200 且字节 `2cdd16140c5abe6d…` == 播种
+    r2；作业事件中查到 `film_recovery_skipped`：
+    “成片 r2 已列入历史…帧 1: 该成片记录 round 2，返工后当前活动轮为
+    round 3（verify_failed）…仅保留按版号下载 …/films/2/download…
+    当前下载继续指向 r1（上一版，照常下载）”。随后 API 成功返工（活动
+    r4）→ 发布 film r3（manifest 帧1=attempt_round 4、帧2=1）；r2
+    仍按版下载且字节不变；重启后轮次稳定 `[1,2,3]`、当前 r3 字节稳定。
+  - R4 过期孤儿+已验新轮：启动对账直接发布新片 r3（manifest 帧1 r3），
+    历史 `[1,2,3]`，r2 按版字节保留，且事件流中**没有**
+    `film_recovered` 提升 r2 的记录。
+  - R5 损坏孤儿：写入垃圾 `film-r2.zip`（无历史行）→ 重启后核对失败、
+    移除并重打，历史恰为 `[1,2]`（复用 r2 版号，未产生 r3），新 zip
+    `testzip()` 完好、manifest 签名 `1:2,2:1`，事件含
+    `film_orphan_rebuilt`。
+  - R0：`GET /docs` 200 含 swagger 标记；`/openapi.json` 含
+    `/api/v1/jobs/{job_id}/films/{round}/download|manifest`；正常 r1
+    当前/按版字节一致、`X-Film-Sha256` 与正文一致；两次重启后历史恒 `[1]`、
+    字节不变。
+- **原 60 项端到端自测在修复后代码上仍 60/60**：
+  - `run_selftest.sh`（全新 `data-cert`，端口 8014）：
+    `TOTAL=60 PASSED=60 FAILED=0`，报告已刷新到 `docs/selftest-report.json`、
+    日志 `docs/selftest-run.txt`；
+  - 对 :8000 常驻等价服务（`/workspace/data` 卷）直接跑
+    `BASE_URL=http://127.0.0.1:8000 python3 scripts/selftest.py`：
+    `TOTAL=60 PASSED=60 FAILED=0`（`docs/selftest-live-run.txt`）。
+- **:8000 真实 /docs + curl 演示 + 重启核对**（`docs/live-walkthrough.txt`、
+  `docs/demo-curl-transcript.txt`、`docs/selftest-live-run.txt`，均为最终代码
+  那次运行归档）：`demo_curl.sh` `DEMO_CURL_EXIT=0`，对 :8000 常驻服务跑
+  `selftest.py` 为 `TOTAL=60 PASSED=60 FAILED=0`；curl-demo 作业
+  `job-e9c266d8b31f` 首次 r1 与帧2 验片失败后当前下载 `x-film-round: 1` 且
+  SHA 均为 `1319fd6a23deaa6a6ed124a632ccd111938ce134d1a3cebb7744642eb347665e`
+  （保旧片逐字节一致）；成功返工后当前 `x-film-round: 2`、SHA
+  `0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5`。
+  随后 **SIGTERM 停服、用同一 `DATA_DIR=/workspace/data` 重启**：作业
+  `published_round=2`、`films=[(1,208201),(2,208183)]`；重启后当前下载
+  与 `/films/2/download` 的 SHA 仍为 `0accc1e3…368c5`，`cmp` 证明当前 r2 与
+  按版 r2 重启前后逐字节相同；`/films/1/download` 200（`1319fd6a…7665e`）。
+  收尾 trap 停服后 `ps` 无 `uvicorn app.main`/`sample_*` 残留，端口释放。
+  该 `/workspace/data` 即 compose 的 `./data:/data` 宿主卷，内含本次演示与
+  自测作业的完整 SQLite/帧/成片，`docker compose up` 后可直接在 `/docs` 查片。
+- 重启后 `docs/recovery-run.txt` 对应的全部临时服务日志中，除测试钩子
+  主动打印的 `RF_CRASH_AFTER … simulated hard interruption` 一条 ERROR 外，
+  无任何 Traceback/异常。
+
+## 5.5 待补事项 / 已知限制（更新）
+
+1. **本沙箱仍无容器运行时，`docker compose up --build` 未在本机实际执行**
+   （与首轮交付相同限制；compose YAML 已用 PyYAML 校验，Dockerfile 仅
+   `COPY app/workers/scripts`，新增 `recovery_test.py` 会随镜像复制）。
+   在有 Docker 的目标机器上请补跑并把记录归档：
+   ```bash
+   docker compose up --build -d
+   curl -s http://localhost:8000/healthz
+   docker compose exec -T render-farm python /app/scripts/selftest.py        # 期望 60/60
+   docker compose exec -T render-farm python /app/scripts/recovery_test.py   # 期望 78/78
+   # 浏览器开 http://localhost:8000/docs，查作业 films[] 并下载当前/按版成片
+   docker compose down
+   ```
+   宿主已用与 Dockerfile 相同的 uvicorn CMD、锁定依赖版本和相同 bind-mount
+   布局完成等价真跑（Python 3.11 宿主 vs 镜像 3.12；所用语法/依赖均兼容，
+   worker 零第三方依赖）。
+2. **本轮只修发布链路的中断恢复**：启动时仍把在途的
+   `pending/rendering/verify_queued/verifying` 尝试标记 `interrupted`，
+   不重放内存验片队列、不按产物存在性续跑渲染（首轮待补项 3 仍在）。
+   本次两处中断测试都发生在“所有当前轮已 `verified`”的发布窗口，正是本轮
+   需求范围；若中断发生在渲染/验片途中，仍需对受影响帧重新返工（接口支持）
+   或后续做队列/产物级恢复。
+3. `RF_CRASH_AFTER=zip_built` 是仅用于恢复测试的硬中断钩子，生产/演示
+   不设置该环境变量时完全不触发；`recovery_test.py` 默认用
+   `/tmp/rf-recovery` 与 8031+ 端口自管服务，不影响 8000 主服务与
+   `./data` 卷。
+4. 对修复前 buggy 版本可能已产生的“同签名多历史行”旧卷，新逻辑保留全部
+   版号/ZIP 字节且不再新增重复；指针若已在重复版上则保持，若停在旧版则
+   提升最高匹配版。未做历史去重/合并（受“保留版号和 ZIP 字节”约束）。
+5. 测试仍为端到端脚本而非 pytest/CI；恢复脚本含真实进程起停与秒级轮询，
+   极端过载 CI 上可经 `RECOVERY_PORT_BASE`/超时环境调整（当前轮询超时
+   30–45s）。
+6. 按仓库约定**未执行 git commit**；所有修改与新增文件均在工作区
+   （`app/`、`scripts/recovery_test.py`、`scripts/run_recovery_test.sh`、
+   `README.md`、`DELIVERY.md`、`docs/` 证据）。需要提交时可按规范创建，
+   提交信息将附 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
+

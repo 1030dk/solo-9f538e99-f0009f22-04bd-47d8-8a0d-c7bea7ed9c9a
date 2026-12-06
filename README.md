@@ -10,6 +10,9 @@
 - 提交作业界面：<http://localhost:8000/docs>（Swagger UI）
 - 健康检查：<http://localhost:8000/healthz>
 - 端到端自测：`scripts/selftest.py`（纯标准库，60 项断言）
+- 崩溃恢复自测：`scripts/recovery_test.py`（自管服务进程，78 项断言，覆盖正常发布与
+  **两处发布中断**（含 sidecar manifest 缺失窄窗）后的恢复、重复重启幂等、
+  过期孤儿片只留按版下载）
 
 ---
 
@@ -33,9 +36,23 @@ bind mount 持久化到宿主机 `./data/`，容器重建不丢产物。
 在容器内运行端到端自测（断言覆盖全部关键流程）：
 
 ```bash
-docker compose exec -T api python /app/scripts/selftest.py
+docker compose exec -T render-farm python /app/scripts/selftest.py
 # 期望结尾：TOTAL=60 PASSED=60 FAILED=0
 ```
+
+崩溃恢复专项自测（脚本会在容器内自行起停多个临时 uvicorn，不影响 8000 主服务）：
+
+```bash
+docker compose exec -T render-farm python /app/scripts/recovery_test.py
+# 期望结尾：TOTAL=78 PASSED=78 FAILED=0
+```
+
+从 `/docs` 查成片并下载：打开 <http://localhost:8000/docs>，
+`GET /api/v1/jobs/{job_id}` 看 `films[]` 与事件流，再用
+`GET /api/v1/jobs/{job_id}/films/{round}/download`（按版号）或
+`GET /api/v1/jobs/{job_id}/film/download`（当前版）下载 ZIP；
+也可直接 `bash scripts/demo_curl.sh` 复现 curl 全流程（转录见
+`docs/demo-curl-transcript.txt`）。
 
 停止：
 
@@ -148,6 +165,26 @@ pending → rendering → render_failed（终态，可再返工）
    `os.replace` 原子落盘，再把作业 `published_round` 指针与签名更新到
    SQLite（同一把 per-job `asyncio.Lock` 与返工受理互斥）。新轮失败时
    指针不动，`/film/download` 继续返回上一版 zip，字节不变。
+6. **发布链路崩溃安全、重启幂等**（返工发布链路修复）：历史记录插入与当前
+   指针切换在**同一个 SQLite 事务**内提交，因此新成片一旦进入 `films`
+   历史，`/films/{N}/download`（按版）与 `/film/download`（当前）必然同时
+   指向它，不会再出现“历史里有新版、当前还指上一版”的半成品状态。启动时
+   对每个作业执行发布对账（`Coordinator.maybe_publish(startup=True)`）：
+   - 若某历史成片的签名仍等于“每帧当前轮均已验过”的集合（典型为旧版
+     非原子链路留下的“已入历史、指针未切”状态），**直接把该版设为当前**，
+     版号与 ZIP 字节原样保留，绝不重打；
+   - 若 `films/film-rN.zip` 已落盘但 `films` 表无记录（打包后、提交前
+     中断），先做 zip CRC、manifest、每帧 SHA-256 与帧轮次核对：一致则
+     **核对后接着发布**（补登历史 + 原子切指针，沿用原 ZIP 字节）；损坏或
+     签名不符则丢弃孤儿包**重打**；
+   - 若待恢复成片的签名与当前活动轮不一致（其中某帧之后又受理了返工），
+     它**只保留按版号下载**，当前指针继续指向上一版；跳过原因写入作业
+     事件 `film_recovery_skipped`，`GET /api/v1/jobs/{id}` 的 `events`
+     可查；
+   - 发布去重以帧轮次签名 + `films.signature` 为准，重复重启不会为同一组
+     帧轮次再发一版（测试见 `scripts/recovery_test.py` R0–R5）。
+   - 测试钩子：环境变量 `RF_CRASH_AFTER=zip_built` 时，发布路径在 ZIP
+     落盘后、事务提交前 `os._exit(137)` 模拟硬中断；不设置时完全不生效。
 
 ## 5. 数据与产物布局（`DATA_DIR`，默认 `./data`）
 
@@ -181,25 +218,33 @@ DATA_DIR=/workspace/data-local /tmp/rfvenv/bin \
 # 另一个终端：一键自测（自动起停测试服务，需要 curl）
 PYTHON=/tmp/rfvenv/bin/python ./scripts/run_selftest.sh 8000
 
+# 崩溃恢复专项（脚本自管服务，无需预先启动；输出 docs/recovery-report.json）
+PYTHON=python3 ./scripts/run_recovery_test.sh
+
 # 或对已运行的服务跑自测 / curl 演示
 BASE_URL=http://127.0.0.1:8000 /tmp/rfvenv/bin/python scripts/selftest.py
 BASE_URL=http://127.0.0.1:8000 ./scripts/demo_curl.sh
 ```
 
 环境变量：`DATA_DIR`（数据目录，默认仓库内 `data/`）、`HOST`、`PORT`、
-`SHUTDOWN_GRACE_SECONDS`。
+`SHUTDOWN_GRACE_SECONDS`；恢复测试另有 `RECOVERY_DATA_ROOT`（默认
+`/tmp/rf-recovery`）、`RECOVERY_PORT_BASE`（默认 8031）、`RECOVERY_PYTHON`。
+`RF_CRASH_AFTER=zip_built` 是仅供恢复测试使用的硬中断钩子，正常运行不要设置。
 
 ## 7. 仓库结构
 
 ```
-app/            FastAPI 应用：main 路由 / coordinator 编排 / db 持久化 /
-                storage 成片打包 / models 校验 / serialization 视图
+app/            FastAPI 应用：main 路由 / coordinator 编排与重启发布对账 /
+                db 持久化（成片历史+指针原子事务）/ storage 成片打包与孤儿包核对 /
+                models 校验 / serialization 视图
 workers/        样例子进程：frame_codec(纯标准库 PNG 读写校验)、
                 sample_render.py、sample_verify.py
-scripts/        selftest.py（60 项端到端断言）、run_selftest.sh、demo_curl.sh
+scripts/        selftest.py（60 项端到端断言）、recovery_test.py（78 项崩溃恢复
+                断言，自管 uvicorn 起停与硬中断注入）、
+                run_selftest.sh、run_recovery_test.sh、demo_curl.sh
 examples/       手动运行 worker 留下的真实帧与验片报告样例
-docs/           机器可读自测报告与 curl 演示转录
+docs/           机器可读自测/恢复报告、curl 演示转录、实测日志
 Dockerfile      python:3.12-slim + 锁定依赖
 docker-compose.yml
-DELIVERY.md     交付说明：实现内容、实测结果、待补项
+DELIVERY.md     交付说明：实现内容、实测结果、返工发布链路修复与待补项
 ```

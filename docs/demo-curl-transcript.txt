@@ -3,7 +3,7 @@
     "status": "ok",
     "version": "1.0.0",
     "system": {
-        "time": "2026-12-06T03:20:24.225395+00:00",
+        "time": "2026-12-06T12:42:28.301667+00:00",
         "verify_slot": {
             "occupied": false,
             "attempt_id": null,
@@ -13,7 +13,7 @@
             "pid": null,
 
 == 2) submit a 3-frame job with small delays ==
-job id: job-c2e21cd9ac11
+job id: job-e9c266d8b31f
 
 == 3) wait for the first published film ==
 published_round: 1 | status: published
@@ -23,7 +23,7 @@ published_round: 1 | status: published
 
 == 4) download current film (round 1) and hash it ==
 x-film-round: 1
-24316b24c2db48e002e81e5e6585715962bfb8bba404424fbe2da93f149cc4df  /tmp/tmp.jQrzXU8oyK/film-r1.zip
+1319fd6a23deaa6a6ed124a632ccd111938ce134d1a3cebb7744642eb347665e  /tmp/tmp.DDkbLX2VcE/film-r1.zip
 
 == 5) accept a single-frame rework of frame 2 with injected VERIFY failure ==
 published_round: 1 | job status: failed
@@ -32,11 +32,11 @@ published_round: 1 | job status: failed
 
 == 6) current download must still be the original round-1 film, byte-identical ==
 x-film-round: 1
-24316b24c2db48e002e81e5e6585715962bfb8bba404424fbe2da93f149cc4df  /tmp/tmp.jQrzXU8oyK/film-after-fail.zip
+1319fd6a23deaa6a6ed124a632ccd111938ce134d1a3cebb7744642eb347665e  /tmp/tmp.DDkbLX2VcE/film-after-fail.zip
 
 == 7) rework frame 2 again with success -> film round 2 replaces it ==
 x-film-round: 2
-1683270bc6597fb4fe3567d5f3742222d2f5fd227c5919545bbd575061b2e3bf  /tmp/tmp.jQrzXU8oyK/film-r2.zip
+0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5  /tmp/tmp.DDkbLX2VcE/film-r2.zip
 published_round: 2 | films: [1, 2]
   frame   1: active_round=1 status=verified
   frame   2: active_round=3 status=verified
@@ -44,7 +44,7 @@ published_round: 2 | films: [1, 2]
 
 == 8) shared verify slot / queue state ==
 {
-    "time": "2026-12-06T03:20:26.854308+00:00",
+    "time": "2026-12-06T12:42:30.922837+00:00",
     "verify_slot": {
         "occupied": false,
         "attempt_id": null,
@@ -53,7 +53,7 @@ published_round: 2 | films: [1, 2]
         "round": null,
         "pid": null,
         "started_at": null,
-        "finished_at": "2026-12-06T03:20:26.518571+00:00",
+        "finished_at": "2026-12-06T12:42:30.608610+00:00",
         "last_result": {
             "frame": 2,
             "round": 3,
@@ -66,4 +66,4 @@ published_round: 2 | films: [1, 2]
     "verify_worker_alive": true
 }
 
-Demo walkthrough completed for job job-c2e21cd9ac11
+Demo walkthrough completed for job job-e9c266d8b31f

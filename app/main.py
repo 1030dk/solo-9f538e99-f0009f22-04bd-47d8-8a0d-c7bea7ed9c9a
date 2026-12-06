@@ -219,12 +219,12 @@ def _film_response(db: Database, job_id: str, round_: int) -> FileResponse:
 
 
 @app.get(
-    "/api/v1/jobs/{job_id}/films/{round_}/download",
+    "/api/v1/jobs/{job_id}/films/{round}/download",
     tags=["films"],
     summary="下载指定轮次的成片（帧序列 zip + manifest）",
 )
-async def download_film_round(job_id: str, round_: int, request: Request) -> FileResponse:
-    return _film_response(_db(request), job_id, round_)
+async def download_film_round(job_id: str, round: int, request: Request) -> FileResponse:
+    return _film_response(_db(request), job_id, round)
 
 
 @app.get(
@@ -246,15 +246,15 @@ async def download_current_film(job_id: str, request: Request) -> FileResponse:
 
 
 @app.get(
-    "/api/v1/jobs/{job_id}/films/{round_}/manifest",
+    "/api/v1/jobs/{job_id}/films/{round}/manifest",
     tags=["films"],
     summary="查看指定成片轮次的 manifest（每帧对应轮次与校验值）",
 )
-async def film_manifest(job_id: str, round_: int, request: Request) -> JSONResponse:
+async def film_manifest(job_id: str, round: int, request: Request) -> JSONResponse:
     db = _db(request)
-    film = db.get_film_round(job_id, round_)
+    film = db.get_film_round(job_id, round)
     if film is None:
-        raise HTTPException(status_code=404, detail=f"film round {round_} not found")
+        raise HTTPException(status_code=404, detail=f"film round {round} not found")
     manifest_path = resolve(config.DATA_DIR, film["manifest_relpath"])
     if manifest_path is None or not manifest_path.is_file():
         raise HTTPException(status_code=409, detail="manifest missing on disk")

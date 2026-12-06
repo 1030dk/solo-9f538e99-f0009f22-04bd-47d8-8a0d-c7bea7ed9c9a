@@ -181,6 +181,57 @@ class Database:
             (round_, signature, ts, job_id),
         )
 
+    def publish_film_atomic(
+        self,
+        *,
+        job_id: str,
+        round_: int,
+        zip_relpath: str,
+        manifest_relpath: str,
+        sha256: str,
+        size_bytes: int,
+        signature: str,
+        source_json: str,
+    ) -> sqlite3.Row:
+        """Insert the film history row AND move the current-download pointer.
+
+        Both writes commit in a single SQLite transaction, so a crash can never
+        leave the state where the new film is in ``films`` history while
+        ``jobs.published_round`` still points at the previous version. The ZIP
+        bytes are already durable on disk (temp file + ``os.replace`` in
+        ``storage.build_film``) before this call.
+        """
+        ts = now_iso()
+        film_id = new_id("film")
+        conn = self.conn
+        try:
+            conn.execute(
+                "INSERT INTO films(id, job_id, round, zip_relpath, manifest_relpath, sha256, "
+                "size_bytes, signature, source_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    film_id,
+                    job_id,
+                    round_,
+                    zip_relpath,
+                    manifest_relpath,
+                    sha256,
+                    size_bytes,
+                    signature,
+                    source_json,
+                    ts,
+                ),
+            )
+            conn.execute(
+                "UPDATE jobs SET published_round=?, published_signature=?, updated_at=? "
+                "WHERE id=?",
+                (round_, signature, ts, job_id),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return self.get_film_round(job_id, round_)  # type: ignore[return-value]
+
     # -- frames ----------------------------------------------------------
     def create_frame(self, job_id: str, number: int) -> sqlite3.Row:
         frame_id = new_id("frm")
@@ -320,4 +371,17 @@ class Database:
     def list_films(self, job_id: str) -> list[sqlite3.Row]:
         return self.query_all(
             "SELECT * FROM films WHERE job_id=? ORDER BY round ASC", (job_id,)
+        )
+
+    def list_films_by_signature(self, job_id: str, signature: str) -> list[sqlite3.Row]:
+        """All history films assembled from exactly this frame-round set.
+
+        Normally at most one row per signature; the lookup is what makes
+        publication idempotent across restarts (a crash-recovered volume may
+        contain legacy duplicate rows produced by the old non-atomic chain,
+        and all of them must keep their round numbers and ZIP bytes).
+        """
+        return self.query_all(
+            "SELECT * FROM films WHERE job_id=? AND signature=? ORDER BY round ASC",
+            (job_id, signature),
         )

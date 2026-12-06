@@ -1,0 +1,50 @@
+########## start compose-equivalent server on :8000 (DATA_DIR=/workspace/data) ##########
+server pid=1591
+
+########## /docs and OpenAPI ##########
+GET /docs -> HTTP 200, bytes=980
+docs HTML contains swagger UI marker
+openapi path: /api/v1/jobs
+openapi path: /api/v1/jobs/{job_id}
+openapi path: /api/v1/jobs/{job_id}/film/download
+openapi path: /api/v1/jobs/{job_id}/films
+openapi path: /api/v1/jobs/{job_id}/films/{round}/download
+openapi path: /api/v1/jobs/{job_id}/films/{round}/manifest
+round template paths OK ({round}, not {round_})
+
+########## demo_curl.sh walkthrough (submit via API = /docs Try-it-out) ##########
+DEMO_CURL_EXIT=0 (transcript: /workspace/docs/demo-curl-transcript.txt)
+    "live_subprocesses": 0,
+    "verify_worker_alive": true
+}
+
+Demo walkthrough completed for job job-e9c266d8b31f
+
+########## stock selftest.py (60 assertions) against live :8000 volume ##########
+SELFTEST_EXIT=0
+TOTAL=60 PASSED=60 FAILED=0
+
+########## locate curl-demo job and record current r2 bytes ##########
+DEMO_JID=job-e9c266d8b31f
+x-film-round: 2
+x-film-sha256: 0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5
+0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5  /tmp/repro/live/cur-before.zip
+0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5  /tmp/repro/live/r2-before.zip
+
+########## restart server against the SAME ./data volume ##########
+restarted pid=1716
+after restart: status= published published_round= 2 films= [(1, 208201), (2, 208183)]
+event kinds (recent): ['film_published', 'verify_ok', 'render_ok', 'rework_accepted', 'verify_failed', 'render_ok', 'rework_accepted', 'film_published', 'verify_ok', 'verify_ok', 'verify_ok', 'render_ok']
+x-film-round: 2
+x-film-sha256: 0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5
+0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5  /tmp/repro/live/cur-after.zip
+GET /films/2/download -> HTTP 200
+0accc1e3afc0565911bf3fe785456a746ea591bc097db5ccafb6235791b368c5  /tmp/repro/live/r2-after.zip
+GET /films/1/download -> HTTP 200
+1319fd6a23deaa6a6ed124a632ccd111938ce134d1a3cebb7744642eb347665e  /tmp/repro/live/r1-after.zip
+
+########## byte equality across restart ##########
+CURRENT r2 ZIP byte-identical before/after restart
+VERSIONED r2 ZIP byte-identical across restart
+
+LIVE_WALKTHROUGH_OK demo_exit=0 selftest_exit=0

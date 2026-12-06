@@ -1,0 +1,399 @@
+{
+  "total": 78,
+  "passed": 78,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "R0 GET /docs -> 200 Swagger",
+      "passed": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "R0 OpenAPI exposes film query/download routes",
+      "passed": true,
+      "detail": "missing=[]"
+    },
+    {
+      "name": "R0 job published round 1",
+      "passed": true,
+      "detail": "round=1 status=published"
+    },
+    {
+      "name": "R0 current header X-Film-Round=1",
+      "passed": true,
+      "detail": "{'x-film-round': '1', 'x-film-sha256': '9d758907ca2eadac0c24e31f25b02c63e8c51adc03303390f8741b7786ca9e81', 'x-film-size': '138945'}"
+    },
+    {
+      "name": "R0 current bytes == /films/1 bytes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R0 r1 zip manifest 2 frames all round 1",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 1, \"frame_archive\": \"frames/frame_001_r1.png\", \"frame_bytes\": 68490, \"frame_png_sha256\": \"9ec50f09e018ff0f7b2bfecf707f8d2606a5e8d2b387bdd87ab0d171104e9c9e\", \"frame_sha256\": \"9ec50f09e018ff0f7b2bfecf707f8d2606a5e8d2b387bdd87ab0d171104e9c9e\", \"number\": 1, \"report_archive\": \"reports/frame_001_r1.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"595454171865b92f5d40d47e0199d7e709dc3d55ca6b028e949bd3ce0c82a10e\", \"frame_sha256\": \"595454171865b92f5d40d47e0199d7e709dc3d55ca6b028e949bd3ce0c82a10e\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "R0 X-Film-Sha256 matches body",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R0 after restart #1 pointer still r1",
+      "passed": true,
+      "detail": "round=1"
+    },
+    {
+      "name": "R0 after restart #1 film history still exactly [1]",
+      "passed": true,
+      "detail": "[1]"
+    },
+    {
+      "name": "R0 after restart #1 current ZIP bytes unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R0 after restart #2 history rounds still [1] (no duplicate version)",
+      "passed": true,
+      "detail": "db rounds=[1] api films=[1]"
+    },
+    {
+      "name": "R0 after restart #2 current ZIP bytes unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1 job accepted under crash hook",
+      "passed": true,
+      "detail": "status=201 None"
+    },
+    {
+      "name": "R1 server hard-exited via crash seam (exit 137)",
+      "passed": true,
+      "detail": "rc=137"
+    },
+    {
+      "name": "R1 orphan zip exists on disk",
+      "passed": true,
+      "detail": "/tmp/rf-recovery/r1/jobs/job-12853ce30601/films/film-r1.zip"
+    },
+    {
+      "name": "R1 at crash point history has NO film row",
+      "passed": true,
+      "detail": "rows=[]"
+    },
+    {
+      "name": "R1 at crash point current pointer still 0",
+      "passed": true,
+      "detail": "pointer=0"
+    },
+    {
+      "name": "R1 sidecar manifest also durable",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1 recovery set pointer to adopted round 1",
+      "passed": true,
+      "detail": "round=1"
+    },
+    {
+      "name": "R1 history exactly [1] (adopt, no rebuild duplicate)",
+      "passed": true,
+      "detail": "[1]"
+    },
+    {
+      "name": "R1 current download header r1",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1 adopted ZIP bytes are the ORIGINAL orphan bytes (not repacked)",
+      "passed": true,
+      "detail": "served=9b47c0efc257c591 orphan=9b47c0efc257c591"
+    },
+    {
+      "name": "R1 X-Film-Sha256 is the orphan zip sha",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1 versioned /films/1/download serves same bytes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1 event trail records verified adoption (film_recovered)",
+      "passed": true,
+      "detail": "帧轮次等于每帧已验当前轮）；已补登历史并原子设为当前版，沿用原 ZIP 字节（138945 字节，sha256 9b47c0efc257c591…），未重打；按版下载与当前下载同时生效\nframe 2 round 1 verification passed (exit=0, pid=1395)\nframe 1 round 1 verification passed (exit=0, pid=1394)\nframe 2 round 1 render succeeded (pid=None, exit=0); queued for verification\nframe 1 round 1 render succeeded (pid=None, exit=0); queued for verification\njob accepted with 2 numbered frames: [1, 2]"
+    },
+    {
+      "name": "R1 second restart: history still [1]",
+      "passed": true,
+      "detail": "rounds=[1]"
+    },
+    {
+      "name": "R1 second restart: single signature row",
+      "passed": true,
+      "detail": "sigs=['1:1,2:1']"
+    },
+    {
+      "name": "R1 second restart: bytes still identical",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1b job accepted under crash hook",
+      "passed": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "R1b crash hook exited 137",
+      "passed": true,
+      "detail": "rc=137"
+    },
+    {
+      "name": "R1b orphan zip exists",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1b orphan zip itself passes full verification",
+      "passed": true,
+      "detail": "sig=1:1,2:1"
+    },
+    {
+      "name": "R1b sidecar manifest absent before recovery",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1b pointer set to adopted r1",
+      "passed": true,
+      "detail": "round=1 films=[1]"
+    },
+    {
+      "name": "R1b sidecar manifest regenerated on disk",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R1b regenerated sidecar matches embedded manifest signature",
+      "passed": true,
+      "detail": "sig=1:1,2:1"
+    },
+    {
+      "name": "R1b served bytes are the original orphan zip",
+      "passed": true,
+      "detail": "served=272030ae4e1115f8 orphan=272030ae4e1115f8"
+    },
+    {
+      "name": "R1b adoption event recorded",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R2 seed: pointer still at previous r1",
+      "passed": true,
+      "detail": "pointer=1 sig=1:1,2:1"
+    },
+    {
+      "name": "R2 seed: orphan film r2 signature is the reworked set",
+      "passed": true,
+      "detail": "1:2,2:1"
+    },
+    {
+      "name": "R2 restart sets waiting film r2 as current",
+      "passed": true,
+      "detail": "round=2 status=published"
+    },
+    {
+      "name": "R2 history rounds preserved [1,2] — no duplicate r3",
+      "passed": true,
+      "detail": "[1, 2]"
+    },
+    {
+      "name": "R2 current download now X-Film-Round=2",
+      "passed": true,
+      "detail": "2"
+    },
+    {
+      "name": "R2 current bytes are the preserved orphan r2 ZIP bytes",
+      "passed": true,
+      "detail": "served=c34212e4c5a8e90e seeded=c34212e4c5a8e90e"
+    },
+    {
+      "name": "R2 versioned /films/2/download preserves same bytes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R2 previous r1 still version-downloadable and unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R2 job detail records film_recovered promotion reason",
+      "passed": true,
+      "detail": "kinds=['film_published', 'film_recovered', 'job_created', 'render_ok', 'verify_ok']"
+    },
+    {
+      "name": "R2 repeated restart: rounds still [1,2]",
+      "passed": true,
+      "detail": "[1, 2]"
+    },
+    {
+      "name": "R2 repeated restart: pointer stays 2",
+      "passed": true,
+      "detail": "pointer=2"
+    },
+    {
+      "name": "R2 repeated restart: current r2 bytes stable",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R2 repeated restart: no duplicate signature rows for 1:2,2:1",
+      "passed": true,
+      "detail": "{'1:1,2:1': 1, '1:2,2:1': 1}"
+    },
+    {
+      "name": "R3 job status=failed while current round broken",
+      "passed": true,
+      "detail": "failed"
+    },
+    {
+      "name": "R3 pointer remains on previous r1",
+      "passed": true,
+      "detail": "round=1"
+    },
+    {
+      "name": "R3 history still [1,2] (orphan r2 retained)",
+      "passed": true,
+      "detail": "[1, 2]"
+    },
+    {
+      "name": "R3 current download still r1 and byte-identical",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R3 stale orphan r2 remains available via versioned download with preserved bytes",
+      "passed": true,
+      "detail": "served=2cdd16140c5abe6d seeded=2cdd16140c5abe6d"
+    },
+    {
+      "name": "R3 job detail has film_recovery_skipped reason",
+      "passed": true,
+      "detail": [
+        "成片 r2 已列入历史（138985 字节，版号与 ZIP 字节保留），但 帧 1: 该成片记录 round 2，返工后当前活动轮为 round 3（verify_failed）；按发布规则它不能设为当前版，仅保留按版号下载 /api/v1/jobs/job-d237c62b6daf/films/2/download。当前下载继续指向 r1（上一版，照常下载）；待所有帧当前轮重新验过并发布新片后，当前指针才会前进"
+      ]
+    },
+    {
+      "name": "R3 successful rework accepted 201",
+      "passed": true,
+      "detail": "status=201 None"
+    },
+    {
+      "name": "R3 pointer advanced to new film r3",
+      "passed": true,
+      "detail": "round=3 status=published"
+    },
+    {
+      "name": "R3 current serves new r3 header",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R3 new film manifest records frame1 at active round 4, frame2 at r1",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 4, \"frame_archive\": \"frames/frame_001_r4.png\", \"frame_bytes\": 68248, \"frame_png_sha256\": \"f32bb090c681893cfee6b89e85fe9f9384fb4e5cbadc1893de08b2fc95b33b96\", \"frame_sha256\": \"f32bb090c681893cfee6b89e85fe9f9384fb4e5cbadc1893de08b2fc95b33b96\", \"number\": 1, \"report_archive\": \"reports/frame_001_r4.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"b0c942de18b40b965b21049ce391d8a984adaff1710be1bbdfe74991be9e9be1\", \"frame_sha256\": \"b0c942de18b40b965b21049ce391d8a984adaff1710be1bbdfe74991be9e9be1\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "R3 old orphan r2 STILL version-only and byte-preserved after new publish",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R3 original r1 still unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R3 film list rounds [1,2,3]",
+      "passed": true,
+      "detail": "[1, 2, 3]"
+    },
+    {
+      "name": "R3 restart after recovery: rounds stable [1,2,3] (no republish)",
+      "passed": true,
+      "detail": "[1, 2, 3]"
+    },
+    {
+      "name": "R3 restart: current header r3 and bytes stable",
+      "passed": true,
+      "detail": "header=3"
+    },
+    {
+      "name": "R3 restart: orphan r2 bytes still preserved",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R4 startup published new current film round 3",
+      "passed": true,
+      "detail": "round=3 status=published"
+    },
+    {
+      "name": "R4 history rounds [1,2,3]",
+      "passed": true,
+      "detail": "[1, 2, 3]"
+    },
+    {
+      "name": "R4 current header r3",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R4 new film manifest frame1 at round 3",
+      "passed": true,
+      "detail": "[{\"attempt_round\": 3, \"frame_archive\": \"frames/frame_001_r3.png\", \"frame_bytes\": 68444, \"frame_png_sha256\": \"78ccecc68d1884564d9aace9b13d095f3fa8b291ee551e9696fc0b42d3f7cc77\", \"frame_sha256\": \"78ccecc68d1884564d9aace9b13d095f3fa8b291ee551e9696fc0b42d3f7cc77\", \"number\": 1, \"report_archive\": \"reports/frame_001_r3.verify.json\", \"verify_passed\": true}, {\"attempt_round\": 1, \"frame_archive\": \"frames/frame_002_r1.png\", \"frame_bytes\": 68436, \"frame_png_sha256\": \"60a5199e332b5b36a6663f61a2497782302aa9ffd6af0d7baf239abe53cf5841\", \"frame_sha256\": \"60a5199e332b5b36a6663f61a2497782302aa9ffd6af0d7baf239abe53cf5841\", \"number\": 2, \"report_archive\": \"reports/frame_002_r1.verify.json\", \"verify_passed\": true}]"
+    },
+    {
+      "name": "R4 stale orphan r2 kept version-only with original bytes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R4 no film_recovered promotion of the stale r2",
+      "passed": true,
+      "detail": "kinds=['film_published', 'job_created', 'render_ok', 'verify_ok']"
+    },
+    {
+      "name": "R5 pointer at rebuilt r2",
+      "passed": true,
+      "detail": "round=2"
+    },
+    {
+      "name": "R5 history rounds exactly [1,2] (reused r2, no r3)",
+      "passed": true,
+      "detail": "[1, 2]"
+    },
+    {
+      "name": "R5 rebuilt current download is a valid zip",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "R5 rebuilt r2 zip valid with correct current signature",
+      "passed": true,
+      "detail": "sig=1:2,2:1"
+    },
+    {
+      "name": "R5 event trail records orphan rebuild",
+      "passed": true,
+      "detail": "kinds=['film_orphan_rebuilt', 'film_published', 'job_created', 'render_ok', 'verify_ok']"
+    }
+  ]
+}

@@ -15,8 +15,8 @@ Exercises the required key flows against a running server
      film (round increments) while older rounds stay available.
 
 The script uses only the Python standard library so it can run with the
-container's own interpreter via ``docker compose exec api python
-/scripts/selftest.py`` (the file is copied to /app/scripts and the workdir
+container's own interpreter via ``docker compose exec render-farm python
+/app/scripts/selftest.py`` (the file is copied to /app/scripts and the workdir
 is /app; use ``python /app/scripts/selftest.py``).
 
 Exit code 0 means every assertion passed.

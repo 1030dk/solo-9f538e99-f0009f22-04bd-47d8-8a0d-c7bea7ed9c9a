@@ -8,12 +8,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import re
 import zipfile
 from pathlib import Path
 from typing import Any, Iterable
 
 from .util import now_iso
+
+logger = logging.getLogger("render-farm.storage")
+
+FILM_FORMAT = "render-farm-frame-sequence-zip/v1"
+FILM_ZIP_RE = re.compile(r"^film-r(\d+)\.zip$")
+FILM_TMP_RE = re.compile(r"^film-r\d+\.zip\.tmp-")
 
 
 def job_dir(data_dir: Path, job_id: str) -> Path:
@@ -127,7 +135,7 @@ def build_film(
             )
 
         manifest = {
-            "format": "render-farm-frame-sequence-zip/v1",
+            "format": FILM_FORMAT,
             "job_id": job_id,
             "film_round": film_round,
             "signature": signature,
@@ -147,3 +155,122 @@ def build_film(
         "size_bytes": zip_final.stat().st_size,
         "manifest": manifest,
     }
+
+
+# ---------------------------------------------------------------------------
+# Crash-recovery helpers
+# ---------------------------------------------------------------------------
+def film_zip_path(data_dir: Path, job_id: str, round_: int) -> Path:
+    return film_dir(data_dir, job_id) / f"film-r{round_}.zip"
+
+
+def film_manifest_path(data_dir: Path, job_id: str, round_: int) -> Path:
+    return film_dir(data_dir, job_id) / f"film-r{round_}.manifest.json"
+
+
+def list_film_zip_rounds(data_dir: Path, job_id: str) -> list[int]:
+    """All ``film-rN.zip`` round numbers currently on disk (tracked or not)."""
+    fdir = film_dir(data_dir, job_id)
+    if not fdir.is_dir():
+        return []
+    rounds: list[int] = []
+    for path in fdir.iterdir():
+        match = FILM_ZIP_RE.match(path.name)
+        if match and path.is_file():
+            rounds.append(int(match.group(1)))
+    return sorted(set(rounds))
+
+
+def list_unrecorded_film_zips(
+    data_dir: Path, job_id: str, recorded_rounds: Iterable[int]
+) -> list[tuple[int, Path, Path | None]]:
+    """``(round, zip_path, sidecar_manifest_path_or_None)`` for zips with no
+    ``films`` history row. These are the "ZIP already on disk but history has
+    no record" interruption artifacts."""
+    recorded = set(recorded_rounds)
+    fdir = film_dir(data_dir, job_id)
+    if not fdir.is_dir():
+        return []
+    out: list[tuple[int, Path, Path | None]] = []
+    for path in sorted(fdir.iterdir(), key=lambda p: p.name):
+        match = FILM_ZIP_RE.match(path.name)
+        if not match or not path.is_file():
+            continue
+        round_ = int(match.group(1))
+        if round_ in recorded:
+            continue
+        sidecar = fdir / f"film-r{round_}.manifest.json"
+        out.append((round_, path, sidecar if sidecar.is_file() else None))
+    return out
+
+
+def cleanup_tmp_film_files(data_dir: Path, job_id: str) -> list[str]:
+    """Remove leftover ``film-r*.zip.tmp-*`` assembly temp files.
+
+    Temp files are only renamed into the final zip by ``os.replace`` at the
+    commit point; anything still carrying the ``.tmp-`` suffix belonged to a
+    process that died mid-assembly and can never be downloaded.
+    """
+    removed: list[str] = []
+    fdir = film_dir(data_dir, job_id)
+    if not fdir.is_dir():
+        return removed
+    for path in fdir.iterdir():
+        if FILM_TMP_RE.match(path.name) and path.is_file():
+            try:
+                path.unlink()
+                removed.append(path.name)
+            except OSError:
+                pass
+    return removed
+
+
+def inspect_film_archive(zip_path: Path) -> dict[str, Any] | None:
+    """Validate an existing film zip for crash-recovery adoption.
+
+    Checks: zip integrity (CRC of every entry), the embedded manifest is a
+    well-formed film manifest with frames, and every packaged frame's SHA-256
+    matches the manifest's recorded ``frame_sha256``. Returns the manifest
+    dict, or ``None`` when the archive is missing/corrupt/inconsistent.
+    """
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            if zf.testzip() is not None:
+                return None
+            names = set(zf.namelist())
+            if "manifest.json" not in names:
+                return None
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            if not isinstance(manifest, dict):
+                return None
+            if manifest.get("format") != FILM_FORMAT:
+                return None
+            frames = manifest.get("frames")
+            if not isinstance(frames, list) or not frames:
+                return None
+            for frame in frames:
+                arc = frame.get("frame_archive")
+                expected_sha = frame.get("frame_sha256")
+                if not arc or arc not in names or not expected_sha:
+                    return None
+                actual_sha = hashlib.sha256(zf.read(arc)).hexdigest()
+                if actual_sha != expected_sha:
+                    return None
+            return manifest
+    except (OSError, zipfile.BadZipFile, KeyError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def discard_film_artifacts(
+    zip_path: Path, manifest_path: Path | None
+) -> None:
+    """Delete an unreferenced orphan zip and its sidecar manifest (rebuild)."""
+    for path in (zip_path, manifest_path):
+        if path is None:
+            continue
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception("failed to discard orphan film artifact %s", path)
